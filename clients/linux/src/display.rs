@@ -31,6 +31,7 @@ pub struct BackendPlan {
     pub drive_input: &'static str,
 }
 
+/// Long-term backend plan. The initial Sway adapter only implements full capture and drive.
 pub fn plan(server: DisplayServer) -> Option<BackendPlan> {
     match server {
         DisplayServer::X11 => Some(BackendPlan {

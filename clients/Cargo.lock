@@ -89,6 +89,7 @@ name = "freefall-linux"
 version = "0.1.0"
 dependencies = [
  "freefall-client-core",
+ "serde_json",
 ]
 
 [[package]]

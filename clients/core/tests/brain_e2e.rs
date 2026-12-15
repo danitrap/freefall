@@ -144,3 +144,15 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
     assert!(h.ax_reads.borrow().iter().all(|r| *r == APP));
     assert!(!c.log.iter().any(|l| l.starts_with("brain error")), "{:?}", c.log);
 }
+
+#[test]
+fn push_to_talk_drives_fake_transcription_over_websocket() {
+    let Some(b) = brain() else { return };
+    let a = freefall_client_core::runner::parse_args(&["--brain".into(), b.url.clone()]).unwrap();
+    let (backends, h) = fakes::backends(None);
+    let cfg = ClientConfig::new("freefall-linux/test");
+    let out = freefall_client_core::runner::run_session(cfg, &a, backends, Some(&[0; 9600])).unwrap();
+    assert!(out.iter().any(|line| line.starts_with("say: ")), "{out:?}");
+    assert!(!out.iter().any(|line| line.contains("timed out") || line.contains("ok=false")));
+    assert!(h.posted.borrow().is_empty());
+}

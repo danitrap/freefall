@@ -58,7 +58,7 @@ def _key_vendor(spec: str) -> str | None:
     if vendor in {"jev", "typesafe"} and rest.startswith("openrouter:"):
         return "openrouter"
     return {
-        "openai-decisions": "openai", "decisions": "openai", "jev": "typesafe",
+        "gemini-decisions": "gemini", "openai-decisions": "openai", "decisions": "openai", "jev": "typesafe",
         "claude": "anthropic", "google": "gemini", "gemini-live": "gemini", "gemini-computer-use": "gemini",
         "openai-realtime": "openai", "realtime": "openai",
     }.get(vendor, vendor)
@@ -706,7 +706,7 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
     r.add_argument("--provider", help="vendor:model, e.g. openrouter:google/gemini-3.1-flash-lite")
-    r.add_argument("--decider", help="local | openai:gpt-6-luna | structured:<provider> | jev")
+    r.add_argument("--decider", help="local | openai:gpt-6-luna | gemini-decisions[:model] | structured:<provider> | jev")
     r.add_argument("--text", help="task text")
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")

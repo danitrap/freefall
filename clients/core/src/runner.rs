@@ -97,22 +97,36 @@ pub fn run(client_name: &str, a: &Args, backends: Backends) -> Result<Vec<String
     if let Some(name) = &a.private {
         cfg.scope = CaptureScope::Private { display: 1, binding: FAKE_TARGET, name: name.clone() };
     }
+    run_session(cfg, a, backends, None)
+}
+
+/// Platform front ends obtain consent before supplying a drive configuration.
+pub fn run_session(cfg: ClientConfig, a: &Args, backends: Backends, audio: Option<&[u8]>) -> Result<Vec<String>, String> {
+    if cfg.mode == Mode::Drive && !cfg.drive_consent {
+        return Err("drive requires explicit consent".into());
+    }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
     let created = c.start(Duration::from_secs(5))?;
     let mut out = vec![format!("session {} with {}", created.session, created.brain)];
-    c.capture_once()?;
-    if let Some(text) = &a.text {
+    eprintln!("Session {:?}, planner {:?}, decider {:?}", c.cfg.mode, created.provider, created.decider);
+    if !c.capture_once()? {
+        return Err("no initial frame".into());
+    }
+    if let Some(pcm) = audio {
+        c.send_audio(pcm)?;
+    } else if let Some(text) = &a.text {
         c.send_text(text)?;
     }
     let deadline = Instant::now() + Duration::from_secs(a.seconds);
     let mut last_frame = Instant::now();
-    let mut ended = a.text.is_none();
+    let mut ended = a.text.is_none() && audio.is_none();
     while Instant::now() < deadline && !ended {
-        if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(200))?
-            && matches!(t.state.as_str(), "done" | "stopped")
-        {
-            ended = true;
+        match c.pump(Duration::from_millis(200))? {
+            Some(BrainEvent::TaskUpdated(t)) if matches!(t.state.as_str(), "done" | "stopped") => ended = true,
+            Some(BrainEvent::Label(l)) => eprintln!("status: {:?}", l.label),
+            Some(BrainEvent::Error(e)) => return Err(format!("brain error: {:?}", e.code)),
+            _ => {}
         }
         if last_frame.elapsed() >= Duration::from_secs(1) {
             c.capture_once()?;

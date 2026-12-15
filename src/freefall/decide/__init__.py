@@ -2,6 +2,7 @@
 
 Specs:
   local                          offline heuristics (default, no network)
+  gemini-decisions[:<model>]     Google Gemini Decisions API
   openai:gpt-6-luna              OpenAI Decisions API
   structured:<provider spec>     JSON answers from any provider, e.g.
                                  structured:openrouter:google/gemini-2.5-flash
@@ -25,6 +26,7 @@ DECIDERS: dict[str, str] = {
     "none": "local",
     "fake": "fake",
     "openai": "openai_decisions",
+    "gemini-decisions": "gemini_decisions",
     "openai-decisions": "openai_decisions",
     "decisions": "openai_decisions",
     "structured": "structured",

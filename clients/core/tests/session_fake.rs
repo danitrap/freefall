@@ -199,3 +199,18 @@ fn client_state_never_names_another_app() {
     c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(APP)).unwrap();
     assert_eq!(brain.expect("client.state")["frontmost_app"], json!("FixtureApp"));
 }
+
+#[test]
+fn push_to_talk_is_bounded_and_terminated_once() {
+    let (mut client, mut brain, _) = session(Mode::DryRun, false);
+    for bad in [vec![], vec![0], vec![0; 120 * 48000 + 2]] {
+        assert!(client.send_audio(&bad).is_err());
+    }
+    assert!(brain.idle());
+    client.send_audio(&[1, 0, 2, 0]).unwrap();
+    let Some(Incoming::Binary(data)) = brain.0.recv(T).unwrap() else { panic!("no audio") };
+    let (kind, _, seq, bytes) = media::decode(&data).unwrap();
+    assert_eq!((kind, seq, bytes), (media::MediaKind::AudioIn, 1, &[1,0,2,0][..]));
+    assert_eq!(brain.expect("input.audio.end"), json!({}));
+    assert!(brain.idle());
+}

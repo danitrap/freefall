@@ -150,6 +150,17 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// One push-to-talk turn, PCM16LE mono at 24 kHz. Match the brain's 120s limit.
+    pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
+        if self.session.is_none() || self.stopped || pcm.is_empty() || pcm.len() % 2 != 0 || pcm.len() > 120 * 48000 {
+            return Err("invalid audio turn or inactive session".into());
+        }
+        for (i, chunk) in pcm.chunks(4800).enumerate() {
+            self.t.send_binary(media::encode(MediaKind::AudioIn, self.now(), i as u32 + 1, chunk))?;
+        }
+        self.send(ev::INPUT_AUDIO_END, &json!({}))
+    }
+
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
