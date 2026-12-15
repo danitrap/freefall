@@ -84,15 +84,36 @@ point #N "label"          (point at element #N; exact, use it whenever the eleme
 """
 
 
-def system_prompt(space: str = "pixels", *, pointer: bool = False, elements: bool = False, guide: bool = False) -> str:
+def system_prompt(
+    space: str = "pixels",
+    *,
+    pointer: bool = False,
+    elements: bool = False,
+    guide: bool = False,
+    platform: str = "macos",
+) -> str:
     """The planner prompt in the coordinate space the model writes.
 
     pointer: add the `point "..."` line. Its instruction carries no
     coordinates, so it reads the same in every space.
     elements: add the element commands (only when this turn has a table).
     guide: the teaching prompt (Guide mode): say, point and ink only.
+    platform: target desktop ("macos" or "linux-niri").
     """
     prompt = GUIDE_PROMPT if guide else SYSTEM_PROMPT
+    if not guide and platform == "linux-niri":
+        prompt = prompt.replace(
+            "operates a macOS computer",
+            "operates a Linux desktop running Niri (Wayland)",
+        ).replace(
+            "press cmd+l, press return, press cmd+shift+t",
+            "press ctrl+l, press return, press super+space",
+        ).replace(
+            "- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps.\n"
+            "- Use app menus by keyboard, never by clicking the menu bar (in drive mode that click is refused): press the item's shortcut (cmd+o, cmd+s, cmd+,), or press cmd+shift+/ to search the Help menu, type the item name, then press down and return.",
+            "- Prefer Linux/Niri keyboard shortcuts: super+space opens the app launcher (Vicinae), super+o toggles the Niri overview, super+left / super+right / super+up / super+down switch windows and workspaces, ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+w closes a tab.\n"
+            "- Never use macOS shortcuts (no Spotlight cmd+space, no Mission Control ctrl+up/ctrl+right, no cmd+tab).",
+        )
     if space == "norm1000":
         prompt = prompt.replace("coordinates are pixels in the attached screenshot, origin top-left", GRID_NOTE)
         if guide:

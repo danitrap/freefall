@@ -66,6 +66,7 @@ pub struct Client<T: Transport> {
     pub said: Vec<String>,
     pub labels: Vec<String>,
     pub results: Vec<CommandResult>,
+    audio_out: Vec<Vec<u8>>,
 }
 
 impl<T: Transport> Client<T> {
@@ -91,6 +92,7 @@ impl<T: Transport> Client<T> {
             said: Vec::new(),
             labels: Vec::new(),
             results: Vec::new(),
+            audio_out: Vec::new(),
         }
     }
 
@@ -148,6 +150,25 @@ impl<T: Transport> Client<T> {
 
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
+    }
+
+    pub fn live_start(&mut self) -> Result<(), String> {
+        self.send(ev::LIVE_START, &json!({}))
+    }
+
+    pub fn live_stop(&mut self) -> Result<(), String> {
+        self.send(ev::LIVE_STOP, &json!({}))
+    }
+
+    pub fn send_audio_chunk(&mut self, seq: u32, pcm: &[u8]) -> Result<(), String> {
+        if self.session.is_none() || self.stopped || pcm.is_empty() || pcm.len() % 2 != 0 {
+            return Ok(());
+        }
+        self.t.send_binary(media::encode(MediaKind::AudioIn, self.now(), seq, pcm))
+    }
+
+    pub fn take_audio_out(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.audio_out)
     }
 
     /// One push-to-talk turn, PCM16LE mono at 24 kHz. Match the brain's 120s limit.
@@ -243,7 +264,15 @@ impl<T: Transport> Client<T> {
     /// Receive and handle at most one message.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
         let text = match self.t.recv(timeout)? {
-            None | Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
+            None => return Ok(None),
+            Some(Incoming::Binary(buf)) => {
+                if let Ok((MediaKind::VoiceOut, _, _, payload)) = media::decode(&buf)
+                    && !payload.is_empty()
+                {
+                    self.audio_out.push(payload.to_vec());
+                }
+                return Ok(None);
+            }
             Some(Incoming::Closed) => return Err("brain closed the session".into()),
             Some(Incoming::Text(t)) => t,
         };
@@ -285,7 +314,10 @@ impl<T: Transport> Client<T> {
                 };
                 self.send(ev::AX_RESULT, &AxResult { query_id: q.query_id.clone(), app, elements, frame })?;
             }
-            BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
+            BrainEvent::TaskUpdated(_)
+            | BrainEvent::LiveState(_)
+            | BrainEvent::LiveTranscript(_)
+            | BrainEvent::Other(_) => {}
         }
         Ok(())
     }

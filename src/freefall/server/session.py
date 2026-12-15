@@ -170,6 +170,12 @@ class Session:
         if displays and (type(displays[0]["id"]) is not int or not 0 <= displays[0]["id"] <= 0xFFFFFFFF):
             raise ValueError("invalid display")
         self.modes = MODES.intersection(modes) | {"dry-run"}
+        client_name = data.get("client")
+        input_backend = data.get("input_backend")
+        if input_backend == "niri-wtype" or (isinstance(client_name, str) and client_name.startswith("freefall-linux")):
+            self.platform = "linux-niri"
+        else:
+            self.platform = "macos"
         self.consent = data.get("drive_consent") is True
         self.mode = data.get("mode", "dry-run")
         self.validate_mode(self.mode)
@@ -428,6 +434,7 @@ class Session:
                 app_response_timeout_s=cfg.app_response_timeout_s,
                 coordinate_space=cfg.coordinate_space,
                 guide=guide,
+                platform=getattr(self, "platform", "macos"),
             ),
         )
         if self.state:

@@ -121,11 +121,43 @@ pub fn run_session(cfg: ClientConfig, a: &Args, backends: Backends, audio: Optio
     let deadline = Instant::now() + Duration::from_secs(a.seconds);
     let mut last_frame = Instant::now();
     let mut ended = a.text.is_none() && audio.is_none();
+    let mut seen_results = 0usize;
+    let mut seen_said = 0usize;
     while Instant::now() < deadline && !ended {
-        match c.pump(Duration::from_millis(200))? {
+        let ev = c.pump(Duration::from_millis(200))?;
+        let lines: std::collections::HashMap<&str, &str> = match &ev {
+            Some(BrainEvent::Commands(batch)) => batch
+                .cmds
+                .iter()
+                .map(|w| (w.cmd_id.as_str(), w.line.as_str()))
+                .collect(),
+            _ => std::collections::HashMap::new(),
+        };
+        for r in &c.results[seen_results..] {
+            let line = lines.get(r.cmd_id.as_str()).copied().unwrap_or("");
+            eprintln!(
+                "cmd {} [{}] ok={} {}",
+                r.cmd_id,
+                line,
+                r.ok,
+                r.error.as_deref().unwrap_or("")
+            );
+        }
+        seen_results = c.results.len();
+        for s in &c.said[seen_said..] {
+            eprintln!("say: {s}");
+        }
+        seen_said = c.said.len();
+        match ev {
             Some(BrainEvent::TaskUpdated(t)) if matches!(t.state.as_str(), "done" | "stopped") => ended = true,
             Some(BrainEvent::Label(l)) => eprintln!("status: {:?}", l.label),
-            Some(BrainEvent::Error(e)) => return Err(format!("brain error: {:?}", e.code)),
+            Some(BrainEvent::Error(e)) => {
+                return Err(if e.message.is_empty() {
+                    format!("brain error: {:?}", e.code)
+                } else {
+                    format!("brain error: {:?} ({})", e.code, e.message)
+                });
+            }
             _ => {}
         }
         if last_frame.elapsed() >= Duration::from_secs(1) {
@@ -140,6 +172,104 @@ pub fn run_session(cfg: ClientConfig, a: &Args, backends: Backends, audio: Optio
     if !ended {
         out.push("timed out before the task ended".into());
     }
+    Ok(out)
+}
+
+/// Always-on Live session: streams mic PCM16LE (24 kHz mono) and ~1 fps frames
+/// to the brain, and forwards native agent voice PCM16LE to `speaker_tx`.
+pub fn run_live_session(
+    cfg: ClientConfig,
+    a: &Args,
+    backends: Backends,
+    mic_rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    speaker_tx: std::sync::mpsc::Sender<Vec<u8>>,
+) -> Result<Vec<String>, String> {
+    if cfg.mode == Mode::Drive && !cfg.drive_consent {
+        return Err("drive requires explicit consent".into());
+    }
+    let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
+    let mut c = Client::new(cfg, t, backends);
+    let created = c.start(Duration::from_secs(5))?;
+    let mut out = vec![format!("session {} with {}", created.session, created.brain)];
+    eprintln!(
+        "Live {:?}, planner {:?}, decider {:?} (Ctrl-C to stop)",
+        c.cfg.mode, created.provider, created.decider
+    );
+    if !c.capture_once()? {
+        return Err("no initial frame".into());
+    }
+    c.live_start()?;
+
+    let deadline = Instant::now() + Duration::from_secs(a.seconds);
+    let mut last_frame = Instant::now();
+    let mut audio_seq = 0u32;
+    let mut seen_results = 0usize;
+    let mut seen_said = 0usize;
+    let mut started_live = false;
+
+    while Instant::now() < deadline {
+        while let Ok(chunk) = mic_rx.try_recv() {
+            audio_seq = audio_seq.wrapping_add(1).max(1);
+            c.send_audio_chunk(audio_seq, &chunk)?;
+        }
+        let ev = c.pump(Duration::from_millis(20))?;
+        for pcm in c.take_audio_out() {
+            let _ = speaker_tx.send(pcm);
+        }
+        let lines: std::collections::HashMap<&str, &str> = match &ev {
+            Some(BrainEvent::Commands(batch)) => batch
+                .cmds
+                .iter()
+                .map(|w| (w.cmd_id.as_str(), w.line.as_str()))
+                .collect(),
+            _ => std::collections::HashMap::new(),
+        };
+        for r in &c.results[seen_results..] {
+            let line = lines.get(r.cmd_id.as_str()).copied().unwrap_or("");
+            eprintln!(
+                "cmd {} [{}] ok={} {}",
+                r.cmd_id,
+                line,
+                r.ok,
+                r.error.as_deref().unwrap_or("")
+            );
+        }
+        seen_results = c.results.len();
+        for s in &c.said[seen_said..] {
+            eprintln!("say: {s}");
+        }
+        seen_said = c.said.len();
+        match ev {
+            Some(BrainEvent::LiveState(st)) => {
+                if st.on {
+                    started_live = true;
+                    eprintln!("live ON ({}) — speak freely!", st.provider.as_deref().unwrap_or("live"));
+                } else if started_live || st.error.is_some() {
+                    if let Some(err) = st.error {
+                        return Err(format!("live error: {err}"));
+                    }
+                    break;
+                }
+            }
+            Some(BrainEvent::LiveTranscript(tr)) if tr.is_final && !tr.text.trim().is_empty() => {
+                eprintln!("{}: {}", tr.role, tr.text.trim());
+            }
+            Some(BrainEvent::Label(l)) => eprintln!("status: {:?}", l.label),
+            Some(BrainEvent::Error(e)) => {
+                eprintln!("brain error: {:?} ({})", e.code, e.message);
+            }
+            _ => {}
+        }
+        if last_frame.elapsed() >= Duration::from_secs(1) {
+            c.capture_once()?;
+            last_frame = Instant::now();
+        }
+    }
+    let _ = c.live_stop();
+    for r in &c.results {
+        out.push(format!("{} ok={} {}", r.cmd_id, r.ok, r.error.clone().unwrap_or_default()));
+    }
+    out.extend(c.said.iter().map(|s| format!("say: {s}")));
     Ok(out)
 }
 

@@ -174,7 +174,21 @@ class LiveAgent:
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        await self.backend.connect(LIVE_PROMPT, TOOLS)
+        prompt = LIVE_PROMPT
+        if getattr(self.s, "platform", "macos") == "linux-niri":
+            prompt = prompt.replace(
+                "on the user's Mac",
+                "on the user's Linux desktop running Niri (Wayland)",
+            ).replace(
+                "press cmd+a",
+                "press ctrl+a",
+            ) + (
+                "\n\nLinux/Niri shortcuts: super+space opens the app launcher (Vicinae), "
+                "super+o toggles the Niri overview, super+1..9 switches workspace, "
+                "super+left/right/up/down switches windows/workspaces, ctrl+t new tab, "
+                "ctrl+l address bar, ctrl+w close tab. Never use macOS shortcuts (cmd+space, ctrl+up, cmd+tab)."
+            )
+        await self.backend.connect(prompt, TOOLS)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),

@@ -59,11 +59,11 @@ only. It uses API quota. Run it explicitly with a configured key:
 FREEFALL_TEST_GEMINI_DECISIONS=1 python -m pytest tests/test_gemini_decisions.py
 ```
 
-## Wayland on Sway
+## Wayland on Niri
 
 The Rust client uses the existing v1 loopback WebSocket and safety gates.
-Run as the logged-in user in Sway with `SWAYSOCK` and `WAYLAND_DISPLAY`.
-Install Sway (`swaymsg`), grim with JPEG support, GNU coreutils (`timeout`),
+Run as the logged-in user in Niri with `NIRI_SOCKET` and `WAYLAND_DISPLAY`.
+Install Niri (`niri`), grim with JPEG support, GNU coreutils (`timeout`),
 wtype for keyboard input, and alsa-utils for optional microphone input.
 Use the default ALSA capture device or PipeWire's ALSA plugin. No root,
 input group, udev changes, portal session or ydotool daemon is needed.
@@ -86,9 +86,8 @@ clients/target/release/freefall-linux --wayland --ptt
   cross app boundaries. Action confirmation requests are always denied.
   Stop with Ctrl-C in the terminal. The session defaults to 30 seconds
   (`--seconds 1` through `600`). No global takeover hotkey or overlay.
-- Pointer input uses [Sway seat cursor](https://man.archlinux.org/man/sway-input.5.en)
-  commands. These are deprecated and must still be supported by your Sway
-  version. Zero coordinates use the adjacent pixel as Sway ignores zero.
+- Pointer input talks directly to the compositor over
+  `zwlr_virtual_pointer_manager_v1` (v2, bound to the focused `wl_output`).
   Keyboard shortcuts use wtype, with Command mapped to Ctrl. Persistent
   holds, private windows, background actions, AT-SPI and voice playback are
   unsupported. Other compositors such as GNOME and KDE require a different

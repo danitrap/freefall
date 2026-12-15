@@ -369,7 +369,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **The app says it cannot find its brain.** Run `make app` in the Freefall folder (it records where the brain lives), then click Retry. `make doctor` explains anything else that is missing.
 
-**Windows or Linux?** The native app requires macOS 14 or later. Linux has an experimental [Wayland CLI for Sway](clients/README.md#wayland-on-sway). The Windows client supports fake backends.
+**Windows or Linux?** The native app requires macOS 14 or later. Linux has an experimental [Wayland CLI for Niri](clients/README.md#wayland-on-niri). The Windows client supports fake backends.
 
 ## Roadmap
 

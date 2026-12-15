@@ -1,9 +1,11 @@
 use freefall_client_core::{ClientConfig, protocol::Mode, runner};
 use freefall_linux::{CLIENT_NAME, real_backends};
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal, Read, Write};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 
-const USAGE: &str = "--wayland [--drive] (--text TEXT | --ptt) [--brain URL] [--seconds N]";
+const USAGE: &str =
+    "--wayland [--drive] (--text TEXT | --ptt | --live) [--brain URL] [--seconds N]";
 
 fn enter() -> Result<String, String> {
     let mut line = String::new();
@@ -52,11 +54,13 @@ fn wayland(args: &[String]) -> Result<(), String> {
     let drive = args.first().is_some_and(|s| s == "--drive");
     let args = &args[usize::from(drive)..];
     let ptt = args.first().is_some_and(|s| s == "--ptt");
-    let a = runner::parse_args(&args[usize::from(ptt)..])?;
+    let live = !ptt && args.first().is_some_and(|s| s == "--live");
+    let a = runner::parse_args(&args[usize::from(ptt || live)..])?;
+    let input_modes = usize::from(ptt) + usize::from(live) + usize::from(a.text.is_some());
     if a.fake
         || a.private.is_some()
         || a.mode != Mode::DryRun
-        || ptt == a.text.is_some()
+        || input_modes != 1
         || !(1..=600).contains(&a.seconds)
     {
         return Err(USAGE.into());
@@ -83,6 +87,64 @@ fn wayland(args: &[String]) -> Result<(), String> {
         cfg.mode = Mode::Drive;
         cfg.drive_consent = true;
     }
+    if live {
+        eprintln!(
+            "Starting Live {:?} in 3 seconds. Focus the target on this monitor and speak freely.",
+            cfg.mode
+        );
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let mut mic = Command::new("arecord")
+            .args(["-q", "-t", "raw", "-r", "24000", "-f", "S16_LE", "-c", "1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("arecord: {e}"))?;
+        let mut mic_out = mic.stdout.take().unwrap();
+        let (mic_tx, mic_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4800]; // 100 ms @ 24 kHz mono PCM16LE
+            loop {
+                match mic_out.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let even = n & !1;
+                        if even > 0 && mic_tx.send(buf[..even].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        let mut speaker = Command::new("aplay")
+            .args(["-q", "-t", "raw", "-r", "24000", "-f", "S16_LE", "-c", "1", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("aplay: {e}"))?;
+        let mut spk_in = speaker.stdin.take().unwrap();
+        let (spk_tx, spk_rx) = mpsc::channel::<Vec<u8>>();
+        std::thread::spawn(move || {
+            while let Ok(pcm) = spk_rx.recv() {
+                if spk_in.write_all(&pcm).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let res = runner::run_live_session(cfg, &a, backends, mic_rx, spk_tx);
+        let _ = mic.kill();
+        let _ = mic.wait();
+        let _ = speaker.kill();
+        let _ = speaker.wait();
+        for line in res? {
+            println!("{line:?}")
+        }
+        return Ok(());
+    }
+
     let audio = ptt.then(record).transpose()?;
     eprintln!(
         "Starting {:?} in 3 seconds. Focus the target on this monitor.",

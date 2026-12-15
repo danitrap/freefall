@@ -1,4 +1,4 @@
-//! Linux client. The real backend targets Sway, with dry-run by default.
+//! Linux client. The real backend targets Niri, with dry-run by default.
 pub mod atspi;
 pub mod display;
 pub mod proc;
@@ -11,7 +11,7 @@ pub fn real_backends() -> Result<Backends, String> {
     if !cfg!(target_os = "linux")
         || display::detect(&|k| std::env::var(k).ok()) != display::DisplayServer::Wayland
     {
-        return Err("requires a Linux Wayland session (Sway), or use --fake".into());
+        return Err("requires a Linux Wayland session (Niri), or use --fake".into());
     }
     let desktop = wayland::Desktop::new(wayland::System)?;
     Ok(Backends {
